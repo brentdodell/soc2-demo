@@ -29,7 +29,12 @@ create table public.audits (
   type public.audit_type not null,
   period_start date not null,
   period_end date not null,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  constraint audits_period_order check (period_start <= period_end),
+  -- A Type I audit tests design at a single point in time; a Type II audit
+  -- tests operating effectiveness over an observation period.
+  constraint audits_type_1_single_date check (type <> 'type_1' or period_start = period_end),
+  constraint audits_distinct_orgs check (client_org_id <> firm_org_id)
 );
 
 create table public.audit_assignments (
@@ -45,7 +50,8 @@ create table public.controls (
   code text not null,
   title text not null,
   description text not null default '',
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  unique (audit_id, code)
 );
 
 create table public.evidence (
@@ -65,8 +71,45 @@ create table public.test_results (
   tested_by uuid not null references auth.users (id),
   result public.test_result not null,
   note text not null default '',
-  tested_at timestamptz not null default now()
+  tested_at timestamptz not null default now(),
+  -- The server action enforces this too; the database is the backstop.
+  constraint test_results_exception_needs_note
+    check (result = 'pass' or length(btrim(note)) > 0)
 );
+
+-- Postgres doesn't index foreign keys on its own. Every RLS check and page
+-- query joins along these, so index them all.
+create index on public.memberships (organization_id);
+create index on public.audits (client_org_id);
+create index on public.audits (firm_org_id);
+create index on public.audit_assignments (audit_id);
+create index on public.controls (audit_id);
+create index on public.evidence (control_id);
+create index on public.evidence (uploaded_by);
+create index on public.test_results (control_id, tested_at desc);
+create index on public.test_results (tested_by);
+
+-- One row per control with its evidence count and most recent result, so pages
+-- get "latest result" from the database instead of sorting in JavaScript.
+-- security_invoker makes the view run as the querying user, so RLS on the
+-- underlying tables still applies. Without it, a view runs as its owner and
+-- bypasses RLS.
+create view public.control_status
+with (security_invoker = true) as
+select
+  c.id as control_id,
+  c.audit_id,
+  (select count(*) from public.evidence e where e.control_id = c.id) as evidence_count,
+  latest.result as latest_result,
+  latest.tested_at as latest_tested_at
+from public.controls c
+left join lateral (
+  select tr.result, tr.tested_at
+  from public.test_results tr
+  where tr.control_id = c.id
+  order by tr.tested_at desc
+  limit 1
+) latest on true;
 
 -- Row-level security is on from the first migration. With RLS enabled and no
 -- policies, the API can read and write nothing, so no table is ever exposed
