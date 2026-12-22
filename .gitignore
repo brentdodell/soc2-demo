@@ -44,3 +44,6 @@ next-env.d.ts
 # (shared .claude/settings.json, skills and agents stay committable)
 .claude/worktrees/
 .claude/settings.local.json
+
+# example env file documents required variables, so it is committed
+!.env.example
