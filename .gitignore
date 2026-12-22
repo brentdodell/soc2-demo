@@ -47,3 +47,7 @@ next-env.d.ts
 
 # example env file documents required variables, so it is committed
 !.env.example
+
+# playwright
+/test-results/
+/playwright-report/
