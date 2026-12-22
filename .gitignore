@@ -39,3 +39,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# claude code: per-session worktrees and personal settings
+# (shared .claude/settings.json, skills and agents stay committable)
+.claude/worktrees/
+.claude/settings.local.json
